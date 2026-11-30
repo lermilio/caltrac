@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const functions = require('firebase-functions/v2');
+const whoopConnection = require('../whoop_connection');
 const { OWNER_AUTH_UID, OWNER_DATA_UID, ownerOnly } = require('../owner_access');
 
 const { HttpsError } = functions.https;
@@ -78,6 +79,7 @@ function loadCallables(addFoodEntry) {
     'firebase-functions/v2': functions,
     'firebase-admin': { initializeApp() {}, firestore: () => ({ collection: forbidden }) },
     './owner_access': { ownerOnly },
+    './whoop_connection': whoopConnection,
     './food_entry_log': { addFoodEntry: addFoodEntry ?? forbidden },
     './whoop_calories': { createWhoopService: () => ({ fetchWhoopCalories: forbidden }) },
     axios: { get: forbidden, post: forbidden },
@@ -124,3 +126,17 @@ test('the real Gen 2 callable accepts the owner and forwards the existing data p
   assert.deepEqual(await handlers.addEntryLog.run(requestFor({ dateString: '2026-11-30' })), { success: true });
   assert.equal(calls, 1);
 });
+
+
+for (const name of ['fetchWhoopCalories', 'exchangeWhoopCode']) {
+  test(`${name} blocks a disconnected owner before HTTP, tokens, or database access`, async () => {
+    const handler = loadCallables()[name];
+    await assert.rejects(handler.run(requestFor({
+      userId: OWNER_DATA_UID,
+      start: '2026-11-30T00:00:00.000Z',
+      end: '2026-12-01T00:00:00.000Z',
+      code: 'dummy-code',
+      whoopConnected: true, // Client input cannot turn on the server switch.
+    })), { code: 'failed-precondition' });
+  });
+}

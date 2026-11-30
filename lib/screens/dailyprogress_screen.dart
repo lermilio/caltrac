@@ -1,3 +1,4 @@
+import 'package:caltrac/services/whoop_connection.dart' as whoop;
 import 'package:caltrac/widgets/progress_widget.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -12,8 +13,10 @@ class DailyProgressScreen extends StatefulWidget {
     this.initialDate,
     this.loadSummary,
     this.refreshWhoop,
+    this.whoopConnected = whoop.whoopConnected,
   });
   final DateTime? initialDate;
+  final bool whoopConnected;
   final Future<Map<String, dynamic>> Function(DateTime)? loadSummary;
   final Future<void> Function(DateTime)? refreshWhoop;
   @override
@@ -161,6 +164,7 @@ class _DailyProgressScreenState extends State<DailyProgressScreen> {
               SizedBox(height: 24),
               //
               RefreshingSummary(
+                whoopConnected: widget.whoopConnected,
                 period: date,
                 loadSummary: () =>
                     widget.loadSummary?.call(date) ??

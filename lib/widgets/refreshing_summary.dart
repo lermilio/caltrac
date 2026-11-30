@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-// Displays saved totals first, then replaces them after a WHOOP refresh.
+// Displays saved totals, refreshing WHOOP only while connected.
 class RefreshingSummary extends StatefulWidget {
   const RefreshingSummary({
     super.key,
@@ -8,12 +8,14 @@ class RefreshingSummary extends StatefulWidget {
     required this.loadSummary,
     required this.refreshWhoop,
     required this.builder,
+    required this.whoopConnected,
   });
 
   final DateTime period;
   final Future<Map<String, dynamic>> Function() loadSummary;
   final Future<void> Function() refreshWhoop;
   final Widget Function(Map<String, dynamic>) builder;
+  final bool whoopConnected;
 
   @override
   State<RefreshingSummary> createState() => _RefreshingSummaryState();
@@ -35,7 +37,10 @@ class _RefreshingSummaryState extends State<RefreshingSummary> {
   @override
   void didUpdateWidget(covariant RefreshingSummary oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.period != widget.period) _startLoad(clearData: true);
+    final periodChanged = oldWidget.period != widget.period;
+    if (periodChanged || oldWidget.whoopConnected != widget.whoopConnected) {
+      _startLoad(clearData: periodChanged);
+    }
   }
 
   void _startLoad({required bool clearData}) {
@@ -44,7 +49,12 @@ class _RefreshingSummaryState extends State<RefreshingSummary> {
     _refreshing = false;
     _warning = null;
     // Capture these callbacks before any await: they belong to this period.
-    _load(++_request, widget.loadSummary, widget.refreshWhoop);
+    _load(
+      ++_request,
+      widget.loadSummary,
+      widget.refreshWhoop,
+      widget.whoopConnected,
+    );
   }
 
   bool _isCurrent(int request) => mounted && request == _request;
@@ -53,15 +63,24 @@ class _RefreshingSummaryState extends State<RefreshingSummary> {
     int request,
     Future<Map<String, dynamic>> Function() loadSummary,
     Future<void> Function() refreshWhoop,
+    bool whoopConnected,
   ) async {
+    var savedReadFailed = false;
     try {
       final saved = await loadSummary();
       if (!_isCurrent(request)) return;
       setState(() => _data = saved);
     } catch (_) {
-      // Still try refreshing: the next summary read may recover.
+      savedReadFailed = true;
     }
     if (!_isCurrent(request)) return;
+    if (!whoopConnected) {
+      setState(() {
+        _loadingSaved = false;
+        _warning = savedReadFailed ? 'Could not load saved totals.' : null;
+      });
+      return;
+    }
     setState(() {
       _loadingSaved = false;
       _refreshing = true;
@@ -99,6 +118,8 @@ class _RefreshingSummaryState extends State<RefreshingSummary> {
   Widget build(BuildContext context) {
     return Column(
       children: [
+        if (!widget.whoopConnected)
+          const Text('WHOOP disconnected. Automatic calorie updates are off.'),
         if (_refreshing) ...[
           const LinearProgressIndicator(),
           const SizedBox(height: 8),
@@ -113,7 +134,7 @@ class _RefreshingSummaryState extends State<RefreshingSummary> {
             onPressed: () => setState(() => _startLoad(clearData: false)),
             child: const Text('Retry'),
           ),
-        ] else if (!_loadingSaved)
+        ] else if (!_loadingSaved && widget.whoopConnected)
           const Text('Refresh complete.'),
         if (_data != null)
           widget.builder(_data!)

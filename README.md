@@ -7,6 +7,20 @@
 
 ## Local Firebase configuration
 
+WHOOP sync is manually paused. The app's `whoopConnected` switch in
+`lib/services/whoop_connection.dart` and the server's `WHOOP_CONNECTED` switch in
+`functions/whoop_connection.js` are both `false`. Summaries read existing totals;
+they do not fetch new expenditure from WHOOP. Historical records are preserved.
+Recorded expenditure on new dates is limited to any saved or manually entered
+values; it is not an automatic measurement of total calories burned.
+
+The app switch controls requests and status text. The server switch blocks both
+WHOOP callables before token reads, external requests, or writes, including calls
+from older app versions. It takes effect on the server only after deployment.
+These switches do not check token validity or revoke credentials. Reconnecting
+requires a valid WHOOP connection and enabling both switches; setting the app
+switch alone does not reconnect WHOOP.
+
 The functions read `WHOOP_CLIENT_ID` and `WHOOP_CLIENT_SECRET` from runtime
 configuration or a local environment file. For a fresh checkout, copy
 `functions/.env.example` to `functions/.env.caltrac-cd1a5` and fill in the values
@@ -34,7 +48,7 @@ tests does not redirect the app to those emulators.
 ##  📱 Progress Tabs
 
 - Users can view Daily, Weekly, and Monthly summaries.
-- Fetches live whoop data for current day on each load.
+- WHOOP is currently disconnected; summaries display saved totals without external refreshes.
 - Ability to navigate to previous days, weeks, and months. Days with no data will display an adequate message. 
 
 
