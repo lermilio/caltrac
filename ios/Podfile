@@ -39,11 +39,6 @@ end
 post_install do |installer|
   installer.pods_project.targets.each do |target|
     flutter_additional_ios_build_settings(target)
-    # Exclude arm64 for simulator builds (this fixes gRPC issues on M1/M2 Macs)
-    target.build_configurations.each do |config|
-      config.build_settings['EXCLUDED_ARCHS[sdk=iphonesimulator*]'] = 'arm64'
-    end
-
     # Optional: Clean up warnings from BoringSSL-GRPC if you still want this
     if target.name == 'BoringSSL-GRPC'
       target.source_build_phase.files.each do |file|

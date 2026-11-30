@@ -6,9 +6,12 @@
     "configurations": [
     
         {
-            "name": "caltrac",
+            "name": "CalTrac (Flutter debug)",
             "request": "launch",
-            "type": "dart"
+            "type": "dart",
+            "cwd": "${workspaceFolder}",
+            "program": "lib/main.dart",
+            "flutterMode": "debug"
         },
         {
             "name": "caltrac (profile mode)",

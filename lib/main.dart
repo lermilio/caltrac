@@ -1,8 +1,10 @@
 import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'firebase_options.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:caltrac/widgets/owner_auth_gate.dart';
 
 import 'package:caltrac/screens/dailyprogress_screen.dart';
 import 'package:caltrac/screens/weeklyprogress_screen.dart';
@@ -28,15 +30,44 @@ void main() async {
   runApp(const CalTracApp());
 }
 
-class CalTracApp extends StatefulWidget {
-  const CalTracApp({super.key});
+class CalTracApp extends StatelessWidget {
+  const CalTracApp({super.key, this.auth});
+  final FirebaseAuth? auth;
 
   @override
-  State<CalTracApp> createState() => _CalTracAppState();
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        scaffoldBackgroundColor: Colors.white,
+        fontFamily: 'BebasNeue',
+        useMaterial3: true,
+      ),
+      home: OwnerAuthGate(auth: auth, builder: (_) => const CalTracHome()),
+    );
+  }
 }
 
-class _CalTracAppState extends State<CalTracApp> {
+class CalTracHome extends StatefulWidget {
+  const CalTracHome({super.key});
+
+  @override
+  State<CalTracHome> createState() => _CalTracHomeState();
+}
+
+class _CalTracHomeState extends State<CalTracHome> {
   int _currentIndex = 0;
+
+  Future<void> _signOut() async {
+    try {
+      await FirebaseAuth.instance.signOut();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not sign out. Please try again.')),
+      );
+    }
+  }
 
   // List of screens and titles for the bottom navigation bar.
   final List<Widget> _screens = [
@@ -56,16 +87,16 @@ class _CalTracAppState extends State<CalTracApp> {
   ];
 
   @override
-Widget build(BuildContext context) {
-  return MaterialApp(
-    debugShowCheckedModeBanner: false,
-    theme: ThemeData(
-      scaffoldBackgroundColor: Colors.white,
-      fontFamily: 'BebasNeue',
-      useMaterial3: true,
-    ),
-    home: Scaffold(
+  Widget build(BuildContext context) {
+    return Scaffold(
       appBar: AppBar(
+        actions: [
+          IconButton(
+            onPressed: _signOut,
+            tooltip: 'Sign out',
+            icon: const Icon(Icons.logout),
+          ),
+        ],
         toolbarHeight: 100,
         backgroundColor: Colors.black,
         title: Text(
@@ -90,15 +121,21 @@ Widget build(BuildContext context) {
         // Define the bottom navigation bar items with icons and labels.
         items: const [
           BottomNavigationBarItem(icon: Icon(Icons.today), label: 'Daily'),
-          BottomNavigationBarItem(icon: Icon(Icons.calendar_view_week), label: 'Weekly'),
-          BottomNavigationBarItem(icon: Icon(Icons.calendar_month), label: 'Monthly'),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.calendar_view_week),
+            label: 'Weekly',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.calendar_month),
+            label: 'Monthly',
+          ),
           BottomNavigationBarItem(icon: Icon(Icons.add), label: 'Add'),
-          BottomNavigationBarItem(icon: Icon(Icons.monitor_weight), label: 'Weight'),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.monitor_weight),
+            label: 'Weight',
+          ),
         ],
       ),
-    ),
-  );
+    );
+  }
 }
-}
-
-
