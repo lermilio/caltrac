@@ -49,7 +49,6 @@ void main() {
       await submit();
       if (scenario == 'new identical log') {
         await tester.enterText(find.byType(TextField).first, 'Chicken breast');
-        await tester.enterText(find.byType(TextField).last, '2026-11-08');
       } else if (scenario == 'changed input') {
         await tester.enterText(find.byType(TextField).first, 'Rice');
       } else if (scenario == 'changed date') {
@@ -66,6 +65,9 @@ void main() {
         expect(parses, 2);
       }
       if (scenario == 'changed date') expect(dates[1], DateTime(2026, 11, 9));
+      if (scenario == 'new identical log') {
+        expect(dates, [DateTime(2026, 11, 8), DateTime(2026, 11, 8)]);
+      }
       if (scenario == 'changed input') expect(saved[1]['input'], 'Rice');
     });
   }
@@ -124,10 +126,14 @@ void main() {
       });
       expect(calls, 0);
       expect(find.text(success), findsNothing);
+      expect(find.text('Confirm entry…'), findsOneWidget);
+      expect(find.text('Saving…'), findsNothing);
       await tester.tap(find.text('Submit'));
       await tester.pumpAndSettle();
       expect(calls, 1);
       expect(find.text(success), findsNothing);
+      expect(find.text('Saving…'), findsOneWidget);
+      expect(find.text('Analyzing…'), findsNothing);
       expect(
         tester.widget<TextField>(find.byType(TextField).first).controller!.text,
         input,
@@ -145,9 +151,15 @@ void main() {
       pending.complete();
       await tester.pumpAndSettle();
       expect(find.text(success), findsOneWidget);
+      expect(find.text('Saving…'), findsNothing);
+      expect(find.text('          Add          '), findsOneWidget);
       expect(
         tester.widget<TextField>(find.byType(TextField).first).controller!.text,
         isEmpty,
+      );
+      expect(
+        tester.widget<TextField>(find.byType(TextField).last).controller!.text,
+        '2026-11-08',
       );
       expect(
         tester
@@ -172,6 +184,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('Save failed'), findsOneWidget);
       expect(find.text(success), findsNothing);
+      expect(find.text('Saving…'), findsNothing);
+      expect(find.text('          Add          '), findsOneWidget);
       expect(
         tester.widget<TextField>(find.byType(TextField).first).controller!.text,
         input,
@@ -209,6 +223,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(calls, 0);
       expect(find.text(success), findsNothing);
+      expect(find.text('Confirm entry…'), findsNothing);
+      expect(find.text('Saving…'), findsNothing);
+      expect(find.text('          Add          '), findsOneWidget);
       expect(
         tester.widget<TextField>(find.byType(TextField).first).controller!.text,
         input,
@@ -242,6 +259,74 @@ void main() {
     }
   }
 
+  testWidgets('food progress follows analysis, confirmation, and saving', (
+    tester,
+  ) async {
+    final parsed = Completer<Map<String, int>>();
+    final saved = Completer<void>();
+    var parses = 0;
+    var saves = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: LogScreen(
+          parseNutrition: (_) {
+            parses++;
+            return parsed.future;
+          },
+          saveEntry: ({required userId, required date, required entryData}) {
+            saves++;
+            return saved.future;
+          },
+          entriesWidget: const SizedBox.shrink(),
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(TextField).first, 'Chicken breast');
+    await tester.enterText(find.byType(TextField).last, '2026-11-08');
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pump();
+    expect(parses, 1);
+    expect(saves, 0);
+    expect(find.text('Analyzing…'), findsOneWidget);
+    expect(find.text('Saving…'), findsNothing);
+    expect(find.byType(AlertDialog), findsNothing);
+    for (final field in tester.widgetList<TextField>(find.byType(TextField))) {
+      expect(field.enabled, isFalse);
+    }
+    expect(
+      tester
+          .widget<DropdownButton<String>>(find.byType(DropdownButton<String>))
+          .onChanged,
+      isNull,
+    );
+
+    parsed.complete(nutrition);
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.text('Analyzing…'), findsNothing);
+    expect(find.text('Confirm entry…'), findsOneWidget);
+    expect(find.text('Saving…'), findsNothing);
+    expect(saves, 0);
+
+    await tester.tap(find.text('Submit'));
+    await tester.pumpAndSettle();
+    expect(find.text('Saving…'), findsOneWidget);
+    expect(saves, 1);
+    expect(find.text('Entry saved ✅'), findsNothing);
+    await tester.tap(find.byType(FloatingActionButton));
+    expect(saves, 1);
+
+    saved.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('          Add          '), findsOneWidget);
+    expect(find.text('Entry saved ✅'), findsOneWidget);
+    expect(
+      tester.widget<TextField>(find.byType(TextField).last).controller!.text,
+      '2026-11-08',
+    );
+  });
+
   testWidgets('food: parser failure reaches the UI without saving', (
     tester,
   ) async {
@@ -263,6 +348,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Parser failed'), findsOneWidget);
     expect(find.text('Entry saved ✅'), findsNothing);
+    expect(find.text('Analyzing…'), findsNothing);
+    expect(find.text('          Add          '), findsOneWidget);
     expect(saves, 0);
     expect(
       tester.widget<TextField>(find.byType(TextField).first).controller!.text,

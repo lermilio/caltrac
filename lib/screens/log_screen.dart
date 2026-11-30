@@ -19,6 +19,8 @@ typedef ExtraCaloriesSaver =
       required int extraCals,
     });
 
+enum _SubmissionStage { idle, analyzing, confirming, saving }
+
 // LogScreen allows users to log food items or extra calories for a specific date.
 class LogScreen extends StatefulWidget {
   const LogScreen({
@@ -49,8 +51,15 @@ class _LogScreenState extends State<LogScreen> {
     text: DateTime.now().toIso8601String().split('T').first,
   );
 
-  // Dropdown for selecting input type.
-  bool _isSubmitting = false;
+  // One stage controls both the progress label and whether inputs are locked.
+  _SubmissionStage _submissionStage = _SubmissionStage.idle;
+  bool get _isSubmitting => _submissionStage != _SubmissionStage.idle;
+  String get _submitLabel => switch (_submissionStage) {
+    _SubmissionStage.idle => '          Add          ',
+    _SubmissionStage.analyzing => 'Analyzing…',
+    _SubmissionStage.confirming => 'Confirm entry…',
+    _SubmissionStage.saving => 'Saving…',
+  };
   Map<String, dynamic>? _pendingFoodEntry;
   DateTime? _pendingFoodDate;
   String _selectedOption = 'Enter Item';
@@ -81,7 +90,7 @@ class _LogScreenState extends State<LogScreen> {
       return;
     }
 
-    setState(() => _isSubmitting = true);
+    setState(() => _submissionStage = _SubmissionStage.confirming);
     try {
       // Submitting extra burned calories to Firebase
       if (_selectedOption == 'Enter Extra Kcals') {
@@ -103,6 +112,7 @@ class _LogScreenState extends State<LogScreen> {
 
         if (!mounted || !confirmed) return;
 
+        setState(() => _submissionStage = _SubmissionStage.saving);
         await widget.saveExtraCalories(
           userId: currentUserUid,
           date: parsedDate,
@@ -113,10 +123,6 @@ class _LogScreenState extends State<LogScreen> {
 
         setState(() {
           _controllerCals.clear(); // Clear the input field after logging
-          _dateController.text = DateTime.now()
-              .toIso8601String()
-              .split('T')
-              .first;
         });
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Extra calories logged ✅')),
@@ -130,6 +136,7 @@ class _LogScreenState extends State<LogScreen> {
             entryData['input'] != rawItemInput ||
             _pendingFoodDate != parsedDate) {
           _pendingFoodEntry = null;
+          setState(() => _submissionStage = _SubmissionStage.analyzing);
           final parsedData =
               await (widget.parseNutrition ?? NutritionParser().parse)(
                 rawItemInput,
@@ -146,6 +153,7 @@ class _LogScreenState extends State<LogScreen> {
           _pendingFoodDate = parsedDate;
         }
 
+        setState(() => _submissionStage = _SubmissionStage.confirming);
         final confirmed = await _showConfirmDialog(
           context: context,
           entryData: entryData,
@@ -156,6 +164,7 @@ class _LogScreenState extends State<LogScreen> {
           return; // User cancelled the dialog
         }
 
+        setState(() => _submissionStage = _SubmissionStage.saving);
         await widget.saveEntry(
           userId: currentUserUid,
           date: parsedDate,
@@ -168,10 +177,6 @@ class _LogScreenState extends State<LogScreen> {
           _controllerLog.clear();
           _pendingFoodEntry = null;
           _pendingFoodDate = null;
-          _dateController.text = DateTime.now()
-              .toIso8601String()
-              .split('T')
-              .first;
         });
         ScaffoldMessenger.of(
           context,
@@ -183,7 +188,9 @@ class _LogScreenState extends State<LogScreen> {
         context,
       ).showSnackBar(SnackBar(content: Text('Error: $e')));
     } finally {
-      if (mounted) setState(() => _isSubmitting = false);
+      if (mounted) {
+        setState(() => _submissionStage = _SubmissionStage.idle);
+      }
     }
   }
 
@@ -362,7 +369,7 @@ class _LogScreenState extends State<LogScreen> {
                 child: FloatingActionButton.extended(
                   onPressed: _isSubmitting ? null : _submitInput,
                   backgroundColor: Colors.blue[300],
-                  label: const Text('          Add          '),
+                  label: Text(_submitLabel),
                 ),
               ),
               const SizedBox(height: 20),
