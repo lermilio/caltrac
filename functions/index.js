@@ -5,9 +5,9 @@ admin.initializeApp();
 const db = admin.firestore();
 const { addFoodEntry } = require("./food_entry_log");
 const { ownerOnly } = require("./owner_access");
-const { whenWhoopConnected } = require("./whoop_connection");
-const ownerCall = (handler) => functions.https.onCall(
-  ownerOnly(handler, { HttpsError: functions.https.HttpsError })
+const { WHOOP_CONNECTED, whenWhoopConnected } = require("./whoop_connection");
+const ownerCall = (handler, options = {}) => functions.https.onCall(
+  options, ownerOnly(handler, { HttpsError: functions.https.HttpsError })
 );
 // Authenticate first, then check the server connection switch before any work.
 const whoopCall = (handler) => ownerCall(
@@ -57,18 +57,27 @@ exports.addWeightLog = ownerCall(async (data, context) => { // Define the func t
 const axios = require("axios");
 require("dotenv").config();
 
-const { defineString } = require("firebase-functions/params");
+const { defineString, defineSecret } = require("firebase-functions/params");
+const { estimateNutrition } = require("./nutrition_parser");
+const OPENAI_API_KEY = defineSecret("OPENAI_API_KEY");
+
+exports.parseNutrition = ownerCall((data) => estimateNutrition(data, {
+  http: axios,
+  getApiKey: () => OPENAI_API_KEY.value(),
+  HttpsError: functions.https.HttpsError,
+}), { secrets: [OPENAI_API_KEY], timeoutSeconds: 45, maxInstances: 2 });
 
 // Define runtime params (Gen2-friendly)
-const WHOOP_CLIENT_ID_PARAM = defineString("WHOOP_CLIENT_ID");
-const WHOOP_CLIENT_SECRET_PARAM = defineString("WHOOP_CLIENT_SECRET");
+// A paused integration must not require credentials to deploy other functions.
+const WHOOP_CLIENT_ID_PARAM = WHOOP_CONNECTED ? defineString("WHOOP_CLIENT_ID") : null;
+const WHOOP_CLIENT_SECRET_PARAM = WHOOP_CONNECTED ? defineString("WHOOP_CLIENT_SECRET") : null;
 
 // Helper: read creds from params OR plain env, then build Basic auth
 function getBasicAuth() {
   const id =
-    WHOOP_CLIENT_ID_PARAM.value() || process.env.WHOOP_CLIENT_ID || "";
+    WHOOP_CLIENT_ID_PARAM?.value() || process.env.WHOOP_CLIENT_ID || "";
   const secret =
-    WHOOP_CLIENT_SECRET_PARAM.value() || process.env.WHOOP_CLIENT_SECRET || "";
+    WHOOP_CLIENT_SECRET_PARAM?.value() || process.env.WHOOP_CLIENT_SECRET || "";
 
   console.log("WHOOP env present?", { id: !!id, secret: !!secret });
   return "Basic " + Buffer.from(`${id}:${secret}`).toString("base64");
@@ -88,8 +97,8 @@ const whoopService = createWhoopService({
 exports.fetchWhoopCalories = whoopCall(whoopService.fetchWhoopCalories);
 
 function getWhoopClientCreds() {
-  const id = WHOOP_CLIENT_ID_PARAM.value() || process.env.WHOOP_CLIENT_ID || "";
-  const secret = WHOOP_CLIENT_SECRET_PARAM.value() || process.env.WHOOP_CLIENT_SECRET || "";
+  const id = WHOOP_CLIENT_ID_PARAM?.value() || process.env.WHOOP_CLIENT_ID || "";
+  const secret = WHOOP_CLIENT_SECRET_PARAM?.value() || process.env.WHOOP_CLIENT_SECRET || "";
   return { id, secret };
 }
 

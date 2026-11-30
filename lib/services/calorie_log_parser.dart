@@ -1,157 +1,65 @@
-// Requests nutrition estimates, validates their shape and numeric values, and
-// returns whole-number calories and macros. Validation does not prove accuracy.
-
-import 'dart:convert';
-import 'package:http/http.dart' as http;
-import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 
 class NutritionParseException implements Exception {
-  const NutritionParseException();
+  const NutritionParseException([
+    this.message = 'Could not read nutrition data. Please try again.',
+  ]);
+
+  final String message;
 
   @override
-  String toString() => 'Could not read nutrition data. Please try again.';
+  String toString() => message;
 }
 
+// The backend owns the OpenAI request and key. The client validates its result
+// before showing the existing food confirmation dialog.
 class NutritionParser {
-  NutritionParser({http.Client? client}) : _client = client;
+  NutritionParser({FirebaseFunctions? functions}) : _functions = functions;
 
-  // A supplied client belongs to the caller. Otherwise each request owns its client.
-  final http.Client? _client;
+  final FirebaseFunctions? _functions;
 
-  // ---- Public API ----------------------------------------------------------
   Future<Map<String, int>> parse(String userInput) async {
-    // Request structured JSON; the response still needs local validation.
-    final apiKey = dotenv.env['OPENAI_API_KEY'];
-    if (apiKey == null || apiKey.isEmpty) {
-      throw Exception('Missing OPENAI_API_KEY in .env');
-    }
-
-    final url = Uri.parse('https://api.openai.com/v1/chat/completions');
-
-    // Describe the expected nutrition fields as a function.
-    final functions = [
-      {
-        "name": "return_nutrition",
-        "description":
-            "Return total macros for the described food or drink input.",
-        "parameters": {
-          "type": "object",
-          "properties": {
-            "calories": {
-              "type": "integer",
-              "description": "Total calories >= 0",
-            },
-            "protein": {"type": "integer", "description": "Protein grams >= 0"},
-            "carbs": {"type": "integer", "description": "Carb grams >= 0"},
-            "fat": {"type": "integer", "description": "Fat grams >= 0"},
-          },
-          "required": ["calories", "protein", "carbs", "fat"],
-          "additionalProperties": false,
-        },
-      },
-    ];
-
-    final messages = [
-      {
-        "role": "system",
-        "content":
-            "You are a nutrition parser. Extract TOTAL calories, protein (g), carbs (g), fat (g) from a single user entry. "
-            "Rules: return INTEGERS ONLY; if a value cannot be inferred, use 0. "
-            "Use sensible, real-world estimates based on typical foods and drinks (e.g., restaurant meals, snacks, soft drinks, coffee drinks, protein shakes). "
-            "Multiply by quantity when the user gives counts, package sizes, or weights. "
-            "Account for multiple items; do NOT ask clarifying questions—make a best reasonable estimate.",
-      },
-      {"role": "user", "content": userInput},
-    ];
-
-    final body = {
-      "model": "gpt-4o-mini",
-      "temperature": 0.0,
-      "seed": 7,
-      "messages": messages,
-      "functions": functions,
-      "function_call": {"name": "return_nutrition"},
-      "max_tokens": 200,
-    };
-
-    final client = _client ?? http.Client();
-    late http.Response response;
-    try {
-      response = await client.post(
-        url,
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $apiKey',
-        },
-        body: jsonEncode(body),
-      );
-    } finally {
-      if (_client == null) client.close();
-    }
-
-    if (response.statusCode != 200) {
-      throw Exception(
-        'Nutrition service request failed (${response.statusCode}). Please try again.',
+    final input = userInput.trim();
+    if (input.isEmpty || input.length > 2000) {
+      throw const NutritionParseException(
+        'Enter a food description of 1–2000 characters.',
       );
     }
-
-    final data = _decodeObject(response.body);
-    final choices = data['choices'];
-    if (choices is! List || choices.isEmpty || choices.first is! Map) {
-      throw const NutritionParseException();
-    }
-    final choice = choices.first as Map;
-    final msg = choice['message'];
-    if (msg is! Map || choice['finish_reason'] == 'length') {
-      throw const NutritionParseException();
-    }
-
-    // Preferred path: function_call.arguments is a JSON string
-    if (msg['function_call'] != null) {
-      final fnCall = msg['function_call'];
-      if (fnCall is! Map ||
-          fnCall['name'] != 'return_nutrition' ||
-          fnCall['arguments'] is! String) {
-        throw const NutritionParseException();
-      }
-      return _validateNutrition(_decodeObject(fnCall['arguments'] as String));
-    }
-
-    // Rare fallback: content contains JSON (strip fences)
-    final content = msg['content'];
-    if (content is! String) throw const NutritionParseException();
-    return _validateNutrition(_decodeObject(_stripCodeFences(content)));
-  }
-
-  // ---- JSON helpers --------------------------------------------------------
-  String _stripCodeFences(String s) {
-    s = s.trim();
-    if (!s.trimLeft().startsWith('```')) return s;
-    final lines = s.split('\n');
-    if (lines.isNotEmpty && lines.first.trim().startsWith('```')) {
-      lines.removeAt(0);
-    }
-    if (lines.isNotEmpty && lines.last.trim().startsWith('```')) {
-      lines.removeLast();
-    }
-    return lines.join('\n').trim();
-  }
-
-  Map<String, dynamic> _decodeObject(String s) {
+    late final dynamic values;
     try {
-      final value = jsonDecode(s);
-      if (value is Map<String, dynamic>) return value;
-    } on FormatException {
-      throw const NutritionParseException();
+      final callable = (_functions ?? FirebaseFunctions.instance).httpsCallable(
+        'parseNutrition',
+        options: HttpsCallableOptions(timeout: const Duration(seconds: 60)),
+      );
+      values = (await callable.call({'input': input})).data;
+    } on FirebaseFunctionsException catch (error) {
+      final details = error.details;
+      final reason = details is Map ? details['reason'] : null;
+      final message = switch (error.code) {
+        'failed-precondition' when reason == 'credit_balance_exhausted' =>
+          'Nutrition service is out of API credits. Check OpenAI API billing.',
+        'failed-precondition' when reason == 'api_quota' =>
+          'Nutrition service billing or usage limit reached. Check OpenAI API billing and limits.',
+        'failed-precondition' =>
+          'Nutrition service is not configured. Contact the app owner.',
+        'resource-exhausted' =>
+          'Nutrition service is busy. Wait briefly and try again.',
+        'unauthenticated' => 'Sign in again to estimate nutrition.',
+        'permission-denied' => 'This account cannot estimate nutrition.',
+        'deadline-exceeded' => 'Nutrition request timed out. Please try again.',
+        'data-loss' => 'Could not read nutrition data. Please try again.',
+        _ => 'Nutrition service is unavailable. Please try again later.',
+      };
+      throw NutritionParseException(message);
     }
-    throw const NutritionParseException();
-  }
-
-  Map<String, int> _validateNutrition(Map<String, dynamic> values) {
+    if (values is! Map) throw const NutritionParseException();
     final nutrition = <String, int>{};
     for (final field in ['calories', 'protein', 'carbs', 'fat']) {
       final value = values[field];
-      if (value is! num || !value.isFinite || value < 0) {
+      if (value is! num ||
+          !value.isFinite ||
+          value < 0 ||
+          value > 9007199254740991) {
         throw const NutritionParseException();
       }
       nutrition[field] = value.round();

@@ -1,74 +1,78 @@
-import 'dart:convert';
-
 import 'package:caltrac/screens/log_screen.dart';
 import 'package:caltrac/services/calorie_log_parser.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 
 const nutrition = {'calories': 200, 'protein': 30, 'carbs': 5, 'fat': 7};
 
-String responseForMessage(
-  Map<String, dynamic> message, {
-  String finishReason = 'stop',
-}) => jsonEncode({
-  'choices': [
-    {'message': message, 'finish_reason': finishReason},
-  ],
-});
+class FakeResult<T> extends Fake implements HttpsCallableResult<T> {
+  FakeResult(this.data);
+  @override
+  final T data;
+}
 
-String responseForArguments(String arguments) => responseForMessage({
-  'function_call': {'name': 'return_nutrition', 'arguments': arguments},
-});
+class FakeCallable extends Fake implements HttpsCallable {
+  FakeCallable(this.respond);
+  final Future<dynamic> Function(dynamic) respond;
+  int calls = 0;
+  dynamic parameters;
 
-Future<Map<String, int>> parseResponse(String body, {int status = 200}) async {
-  final client = MockClient((_) async => http.Response(body, status));
-  try {
-    return await NutritionParser(client: client).parse('Chicken breast');
-  } finally {
-    client.close();
+  @override
+  Future<HttpsCallableResult<T>> call<T>([dynamic parameters]) async {
+    calls++;
+    this.parameters = parameters;
+    return FakeResult<T>(await respond(parameters) as T);
   }
 }
 
-void main() {
-  setUp(() {
-    // No real .env file or credentials are loaded by these tests.
-    dotenv.testLoad(fileInput: 'OPENAI_API_KEY=dummy-test-key');
-  });
+class FakeFunctions extends Fake implements FirebaseFunctions {
+  FakeFunctions(this.callable);
+  final FakeCallable callable;
+  @override
+  HttpsCallable httpsCallable(String name, {HttpsCallableOptions? options}) {
+    expect(name, 'parseNutrition');
+    expect(options!.timeout, const Duration(seconds: 60));
+    return callable;
+  }
+}
 
+NutritionParser parserFor(FakeCallable callable) =>
+    NutritionParser(functions: FakeFunctions(callable));
+
+void main() {
   test(
-    'valid function arguments return nutrition and preserve the request input',
+    'uses the authenticated callable and sends only the food description',
     () async {
-      final client = MockClient((request) async {
-        expect(request.url.path, '/v1/chat/completions');
-        expect(request.headers['Authorization'], 'Bearer dummy-test-key');
-        final body = jsonDecode(request.body) as Map;
-        expect(body['messages'].last['content'], 'Chicken breast');
-        return http.Response(responseForArguments(jsonEncode(nutrition)), 200);
-      });
-      addTearDown(client.close);
-      expect(
-        await NutritionParser(client: client).parse('Chicken breast'),
-        nutrition,
-      );
+      final callable = FakeCallable((_) async => nutrition);
+      expect(await parserFor(callable).parse('  Chicken breast  '), nutrition);
+      expect(callable.parameters, {'input': 'Chicken breast'});
+      expect(callable.calls, 1);
     },
   );
 
-  test('explicit zeros remain valid nutrition', () async {
-    const zeros = {'calories': 0, 'protein': 0, 'carbs': 0, 'fat': 0};
-    expect(await parseResponse(responseForArguments(jsonEncode(zeros))), zeros);
+  test('blank or oversized inputs fail without a callable request', () async {
+    final callable = FakeCallable((_) async => nutrition);
+    for (final input in ['', '  ', 'x' * 2001]) {
+      await expectLater(
+        parserFor(callable).parse(input),
+        throwsA(isA<NutritionParseException>()),
+      );
+    }
+    expect(callable.calls, 0);
   });
 
-  test('finite nonnegative decimals still round to whole numbers', () async {
-    final values = {
-      'calories': 200.6,
-      'protein': 30.4,
-      'carbs': 5.5,
-      'fat': 0.0,
-    };
-    expect(await parseResponse(responseForArguments(jsonEncode(values))), {
+  test('explicit zeros and maximum-length descriptions remain valid', () async {
+    const zeros = {'calories': 0, 'protein': 0, 'carbs': 0, 'fat': 0};
+    final callable = FakeCallable((_) async => zeros);
+    expect(await parserFor(callable).parse('x' * 2000), zeros);
+  });
+
+  test('finite nonnegative decimals round to whole numbers', () async {
+    final callable = FakeCallable(
+      (_) async => {'calories': 200.6, 'protein': 30.4, 'carbs': 5.5, 'fat': 0},
+    );
+    expect(await parserFor(callable).parse('Chicken'), {
       'calories': 201,
       'protein': 30,
       'carbs': 6,
@@ -76,36 +80,8 @@ void main() {
     });
   });
 
-  test('plain JSON content fallback is validated and accepted', () async {
-    expect(
-      await parseResponse(
-        responseForMessage({'content': jsonEncode(nutrition)}),
-      ),
-      nutrition,
-    );
-  });
-
-  test('fenced JSON content fallback accepts surrounding whitespace', () async {
-    final content = '  \n```json\n${jsonEncode(nutrition)}\n```\n  ';
-    expect(
-      await parseResponse(responseForMessage({'content': content})),
-      nutrition,
-    );
-  });
-
-  test('every required nutrition field must be present', () async {
-    for (final field in nutrition.keys) {
-      final incomplete = Map.of(nutrition)..remove(field);
-      await expectLater(
-        parseResponse(responseForArguments(jsonEncode(incomplete))),
-        throwsA(isA<NutritionParseException>()),
-        reason: 'Missing $field must not become zero',
-      );
-    }
-  });
-
   test(
-    'invalid numbers and types are rejected for every nutrition field',
+    'every field is required and invalid numeric values are rejected',
     () async {
       for (final field in nutrition.keys) {
         for (final invalid in [
@@ -115,245 +91,191 @@ void main() {
           -1,
           -0.1,
           '200',
-          '200 kcal',
-          'unknown',
           [],
           {},
+          double.nan,
+          double.infinity,
+          1e100,
         ]) {
-          final values = <String, dynamic>{...nutrition, field: invalid};
+          final callable = FakeCallable(
+            (_) async => <String, dynamic>{...nutrition, field: invalid},
+          );
           await expectLater(
-            parseResponse(responseForArguments(jsonEncode(values))),
+            parserFor(callable).parse('Chicken'),
             throwsA(isA<NutritionParseException>()),
-            reason: '$field with value $invalid must be rejected',
           );
         }
-      }
-    },
-  );
-
-  test('an overflowing JSON number is rejected rather than rounded', () async {
-    final arguments = jsonEncode(nutrition).replaceFirst('200', '1e999');
-    await expectLater(
-      parseResponse(responseForArguments(arguments)),
-      throwsA(isA<NutritionParseException>()),
-    );
-  });
-
-  test(
-    'malformed JSON and non-object arguments do not become zero nutrition',
-    () async {
-      for (final arguments in [
-        '',
-        'not JSON',
-        '{"calories":200,',
-        'null',
-        '[]',
-        '200',
-        '{}',
-      ]) {
+        final incomplete = Map.of(nutrition)..remove(field);
         await expectLater(
-          parseResponse(responseForArguments(arguments)),
+          parserFor(FakeCallable((_) async => incomplete)).parse('Chicken'),
           throwsA(isA<NutritionParseException>()),
         );
       }
     },
   );
 
-  test(
-    'malformed response envelopes consistently report a parse error',
-    () async {
-      for (final body in [
-        'not JSON',
-        'null',
-        '[]',
-        '{}',
-        jsonEncode({'choices': []}),
-        jsonEncode({'choices': 'wrong type'}),
-        jsonEncode({
-          'choices': [null],
-        }),
-        jsonEncode({
-          'choices': [{}],
-        }),
-        responseForMessage({}),
-        responseForMessage({'content': null}),
-        responseForMessage({'content': 123}),
-        responseForMessage({'content': 'not JSON'}),
-        responseForMessage({'content': '{}'}),
-      ]) {
-        await expectLater(
-          parseResponse(body),
-          throwsA(isA<NutritionParseException>()),
-        );
-      }
-    },
-  );
-
-  test(
-    'a malformed function call cannot silently use fallback content',
-    () async {
-      for (final functionCall in [
-        'wrong type',
-        {},
-        {'name': 'other_function', 'arguments': jsonEncode(nutrition)},
-        {'name': 'return_nutrition'},
-        {'name': 'return_nutrition', 'arguments': null},
-        {'name': 'return_nutrition', 'arguments': nutrition},
-        {'name': 'return_nutrition', 'arguments': 'invalid JSON'},
-      ]) {
-        await expectLater(
-          parseResponse(
-            responseForMessage({
-              'function_call': functionCall,
-              'content': jsonEncode(nutrition),
-            }),
-          ),
-          throwsA(isA<NutritionParseException>()),
-        );
-      }
-    },
-  );
-
-  test(
-    'a response marked as truncated is rejected even with valid JSON',
-    () async {
+  test('non-object callable results are rejected', () async {
+    for (final value in [null, [], 'invalid', 200]) {
       await expectLater(
-        parseResponse(
-          responseForMessage({
-            'function_call': {
-              'name': 'return_nutrition',
-              'arguments': jsonEncode(nutrition),
-            },
-          }, finishReason: 'length'),
-        ),
+        parserFor(FakeCallable((_) async => value)).parse('Chicken'),
         throwsA(isA<NutritionParseException>()),
       );
-    },
-  );
-
-  test(
-    'HTTP failures expose a readable error without the raw response body',
-    () async {
-      await expectLater(
-        parseResponse('raw provider details', status: 429),
-        throwsA(
-          predicate(
-            (error) =>
-                error.toString().contains(
-                  'Nutrition service request failed (429)',
-                ) &&
-                !error.toString().contains('raw provider details'),
-          ),
-        ),
-      );
-    },
-  );
-
-  test('missing API key fails before making an HTTP request', () async {
-    dotenv.testLoad(fileInput: '');
-    var requests = 0;
-    final client = MockClient((_) async {
-      requests++;
-      return http.Response('', 200);
-    });
-    addTearDown(client.close);
-    await expectLater(
-      NutritionParser(client: client).parse('Chicken breast'),
-      throwsA(
-        predicate(
-          (error) => error.toString().contains('Missing OPENAI_API_KEY'),
-        ),
-      ),
-    );
-    expect(requests, 0);
+    }
   });
 
-  testWidgets(
-    'invalid response keeps input, skips confirmation and save, then permits retry',
-    (tester) async {
-      var requests = 0;
-      final client = MockClient((_) async {
-        requests++;
-        return http.Response(
-          responseForArguments(
-            requests == 1 ? 'invalid JSON' : jsonEncode(nutrition),
+  final errorCases = [
+    (
+      'failed-precondition',
+      'credit_balance_exhausted',
+      'Nutrition service is out of API credits. Check OpenAI API billing.',
+    ),
+    (
+      'failed-precondition',
+      'api_quota',
+      'Nutrition service billing or usage limit reached. Check OpenAI API billing and limits.',
+    ),
+    (
+      'failed-precondition',
+      'service_configuration',
+      'Nutrition service is not configured. Contact the app owner.',
+    ),
+    (
+      'resource-exhausted',
+      'rate_limit',
+      'Nutrition service is busy. Wait briefly and try again.',
+    ),
+    ('unauthenticated', null, 'Sign in again to estimate nutrition.'),
+    ('permission-denied', null, 'This account cannot estimate nutrition.'),
+    (
+      'deadline-exceeded',
+      null,
+      'Nutrition request timed out. Please try again.',
+    ),
+    ('data-loss', null, 'Could not read nutrition data. Please try again.'),
+    (
+      'unavailable',
+      null,
+      'Nutrition service is unavailable. Please try again later.',
+    ),
+  ];
+  for (final (code, reason, message) in errorCases) {
+    test(
+      '$code/$reason produces a safe UI message without automatic retries',
+      () async {
+        final callable = FakeCallable(
+          (_) async => throw FirebaseFunctionsException(
+            code: code,
+            message: 'raw provider details',
+            details: reason == null ? null : {'reason': reason},
           ),
-          200,
         );
-      });
-      addTearDown(client.close);
-      final parser = NutritionParser(client: client);
-      var saves = 0;
-      await tester.pumpWidget(
-        MaterialApp(
-          home: LogScreen(
-            parseNutrition: parser.parse,
-            saveEntry:
-                ({required userId, required date, required entryData}) async {
-                  saves++;
-                  expect(Map.of(entryData)..remove('id'), {
-                    'input': 'Chicken breast',
-                    ...nutrition,
-                  });
-                },
-            entriesWidget: const SizedBox.shrink(),
+        await expectLater(
+          parserFor(callable).parse('Chicken'),
+          throwsA(predicate((error) => error.toString() == message)),
+        );
+        expect(callable.calls, 1);
+      },
+    );
+  }
+
+  for (final failure in [
+    'invalid response',
+    'exhausted credits',
+    'rate limit',
+  ]) {
+    testWidgets(
+      '$failure keeps food input and allows retry without a premature save',
+      (tester) async {
+        var calls = 0;
+        final callable = FakeCallable((_) async {
+          if (++calls == 1) {
+            if (failure == 'invalid response') return {'calories': 200};
+            throw FirebaseFunctionsException(
+              code: failure == 'exhausted credits'
+                  ? 'failed-precondition'
+                  : 'resource-exhausted',
+              message: 'raw provider details',
+              details: {
+                'reason': failure == 'exhausted credits'
+                    ? 'credit_balance_exhausted'
+                    : 'rate_limit',
+              },
+            );
+          }
+          return nutrition;
+        });
+        var saves = 0;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: LogScreen(
+              parseNutrition: parserFor(callable).parse,
+              saveEntry:
+                  ({required userId, required date, required entryData}) async {
+                    saves++;
+                    expect(Map.of(entryData)..remove('id'), {
+                      'input': 'Chicken breast',
+                      ...nutrition,
+                    });
+                  },
+              entriesWidget: const SizedBox.shrink(),
+            ),
           ),
-        ),
-      );
-      await tester.enterText(find.byType(TextField).first, 'Chicken breast');
-      await tester.enterText(find.byType(TextField).last, '2026-11-10');
-      await tester.tap(find.byType(FloatingActionButton));
-      await tester.pumpAndSettle();
-      expect(
-        find.text('Error: Could not read nutrition data. Please try again.'),
-        findsOneWidget,
-      );
-      expect(find.byType(AlertDialog), findsNothing);
-      expect(find.text('Entry saved ✅'), findsNothing);
-      expect(saves, 0);
-      expect(
-        tester.widget<TextField>(find.byType(TextField).first).controller!.text,
-        'Chicken breast',
-      );
-      expect(
-        tester.widget<TextField>(find.byType(TextField).last).controller!.text,
-        '2026-11-10',
-      );
-      expect(
-        tester
-            .widget<FloatingActionButton>(find.byType(FloatingActionButton))
-            .onPressed,
-        isNotNull,
-      );
+        );
+        await tester.enterText(find.byType(TextField).first, 'Chicken breast');
+        await tester.enterText(find.byType(TextField).last, '2026-11-30');
+        await tester.tap(find.byType(FloatingActionButton));
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(find.text('Entry saved ✅'), findsNothing);
+        expect(saves, 0);
+        expect(
+          tester
+              .widget<TextField>(find.byType(TextField).first)
+              .controller!
+              .text,
+          'Chicken breast',
+        );
+        expect(
+          tester
+              .widget<TextField>(find.byType(TextField).last)
+              .controller!
+              .text,
+          '2026-11-30',
+        );
+        final message = failure == 'exhausted credits'
+            ? 'Nutrition service is out of API credits. Check OpenAI API billing.'
+            : failure == 'rate limit'
+            ? 'Nutrition service is busy. Wait briefly and try again.'
+            : 'Could not read nutrition data. Please try again.';
+        expect(find.text('Error: $message'), findsOneWidget);
 
-      await tester.tap(find.byType(FloatingActionButton));
-      await tester.pumpAndSettle();
-      expect(find.text('Confirm Entry'), findsOneWidget);
-      expect(saves, 0);
-      await tester.tap(find.text('Submit'));
-      await tester.pumpAndSettle();
-      expect(requests, 2);
-      expect(saves, 1);
-      expect(
-        tester.widget<TextField>(find.byType(TextField).first).controller!.text,
-        isEmpty,
-      );
-    },
-  );
+        await tester.tap(find.byType(FloatingActionButton));
+        await tester.pumpAndSettle();
+        expect(find.text('Confirm Entry'), findsOneWidget);
+        await tester.tap(find.text('Submit'));
+        await tester.pumpAndSettle();
+        expect(calls, 2);
+        expect(saves, 1);
+        expect(
+          tester
+              .widget<TextField>(find.byType(TextField).first)
+              .controller!
+              .text,
+          isEmpty,
+        );
+      },
+    );
+  }
 
-  testWidgets('a valid zero-calorie estimate still reaches confirmation', (
+  testWidgets('valid zero nutrition still reaches confirmation', (
     tester,
   ) async {
     const zeros = {'calories': 0, 'protein': 0, 'carbs': 0, 'fat': 0};
-    final client = MockClient(
-      (_) async => http.Response(responseForArguments(jsonEncode(zeros)), 200),
-    );
-    addTearDown(client.close);
-    final parser = NutritionParser(client: client);
+    final callable = FakeCallable((_) async => zeros);
     await tester.pumpWidget(
       MaterialApp(
         home: LogScreen(
-          parseNutrition: parser.parse,
+          parseNutrition: parserFor(callable).parse,
           entriesWidget: const SizedBox.shrink(),
         ),
       ),
