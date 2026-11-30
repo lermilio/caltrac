@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'firebase_options.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:caltrac/widgets/owner_auth_gate.dart';
 
 import 'package:caltrac/screens/dailyprogress_screen.dart';
@@ -14,7 +13,6 @@ import 'package:caltrac/screens/weight_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await dotenv.load();
 
   if (Platform.isIOS) {
     // iOS: AppDelegate.swift already called FirebaseApp.configure()

@@ -7,6 +7,31 @@
 
 ## Local Firebase configuration
 
+Food estimates use the owner-protected `parseNutrition` Firebase callable. The
+Flutter app sends only a food description; OpenAI requests, the existing prompt
+and model, and provider-response validation run on the server. The app no longer
+loads or bundles a `.env` file or OpenAI key.
+
+Configure `OPENAI_API_KEY` using Firebase Secret Manager. From the project root,
+run `firebase functions:secrets:set OPENAI_API_KEY --project caltrac-cd1a5` and enter
+the value at the prompt; keep it out of commands, source, and screenshots. The
+secret is bound only to `parseNutrition`. Publish that callable before running
+the updated app:
+
+```sh
+firebase deploy --project caltrac-cd1a5 --only functions:parseNutrition
+```
+
+Existing installed app builds may still contain the previously bundled key;
+rebuild the updated app to remove the asset. If a build containing the key was
+shared outside trusted devices, rotate that key separately.
+
+An OpenAI HTTP 429 can indicate rate limiting or billing/usage limits. The
+backend distinguishes exhausted credits and quota errors from temporary rate
+limits, returns safe messages, and does not automatically retry paid requests.
+For `credit_balance_exhausted`, add API credits in OpenAI's billing settings;
+retries alone cannot restore access. Food input is retained after failures.
+
 WHOOP sync is manually paused. The app's `whoopConnected` switch in
 `lib/services/whoop_connection.dart` and the server's `WHOOP_CONNECTED` switch in
 `functions/whoop_connection.js` are both `false`. Summaries read existing totals;
@@ -20,6 +45,9 @@ from older app versions. It takes effect on the server only after deployment.
 These switches do not check token validity or revoke credentials. Reconnecting
 requires a valid WHOOP connection and enabling both switches; setting the app
 switch alone does not reconnect WHOOP.
+WHOOP credential parameters are declared only while connected so unrelated
+functions can deploy without WHOOP credentials. Configure valid values before
+re-enabling it.
 
 The functions read `WHOOP_CLIENT_ID` and `WHOOP_CLIENT_SECRET` from runtime
 configuration or a local environment file. For a fresh checkout, copy
@@ -41,7 +69,7 @@ tests does not redirect the app to those emulators.
 - **Flutter** – cross-platform mobile development  
 - **Firebase** – Firestore Database, backend functions  
 - **WHOOP API** – pulls daily calories burned + workout data  
-- **OpenAI API** – parses natural language food/drink entries  
+- **OpenAI API** – estimates nutrition through an owner-protected Firebase function
 - **GitHub** – version control, CI/CD ready  
 
 
