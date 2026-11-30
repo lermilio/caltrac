@@ -117,6 +117,43 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    testWidgets('$mode: impossible dates do not parse, confirm, or save', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: LogScreen(
+            parseNutrition: (_) async => throw StateError('Must not parse'),
+            saveEntry:
+                ({required userId, required date, required entryData}) async {
+                  fail('Must not save food');
+                },
+            saveExtraCalories:
+                ({required userId, required date, required extraCals}) async {
+                  fail('Must not save extra calories');
+                },
+            entriesWidget: const SizedBox.shrink(),
+          ),
+        ),
+      );
+      if (extraCalories) {
+        await tester.tap(find.byType(DropdownButton<String>));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Enter Extra Kcals').last);
+        await tester.pumpAndSettle();
+      }
+      await tester.enterText(find.byType(TextField).first, input);
+      await tester.enterText(find.byType(TextField).last, '2026-02-30');
+      await tester.tap(find.byType(FloatingActionButton));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Enter a valid date in YYYY-MM-DD format'),
+        findsOneWidget,
+      );
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('          Add          '), findsOneWidget);
+    });
+
     testWidgets('$mode: success waits for persistence', (tester) async {
       final pending = Completer<void>();
       var calls = 0;
@@ -258,6 +295,86 @@ void main() {
       );
     }
   }
+
+  for (final input in ['-1', '1.5', 'NaN', 'Infinity', 'ABCD']) {
+    testWidgets(
+      'invalid extra calories $input do not reach confirmation or save',
+      (tester) async {
+        var saves = 0;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: LogScreen(
+              saveExtraCalories:
+                  ({required userId, required date, required extraCals}) async {
+                    saves++;
+                  },
+              entriesWidget: const SizedBox.shrink(),
+            ),
+          ),
+        );
+        await tester.tap(find.byType(DropdownButton<String>));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Enter Extra Kcals').last);
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField).first, input);
+        await tester.tap(find.byType(FloatingActionButton));
+        await tester.pumpAndSettle();
+        expect(saves, 0);
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(
+          find.text('Extra calories must be a whole number of 0 or more'),
+          findsOneWidget,
+        );
+        expect(find.text('          Add          '), findsOneWidget);
+      },
+    );
+  }
+
+  testWidgets(
+    'zero extra calories is valid and blank food ignores hidden calorie input',
+    (tester) async {
+      var saves = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: LogScreen(
+            parseNutrition: (_) async =>
+                throw StateError('Must not parse blank food'),
+            saveExtraCalories:
+                ({required userId, required date, required extraCals}) async {
+                  expect(extraCals, 0);
+                  saves++;
+                },
+            entriesWidget: const SizedBox.shrink(),
+          ),
+        ),
+      );
+      await tester.tap(find.byType(DropdownButton<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Enter Extra Kcals').last);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, ' 0 ');
+      await tester.tap(find.byType(FloatingActionButton));
+      await tester.pumpAndSettle();
+      expect(find.text('Extra Calories: 0 kcal'), findsOneWidget);
+      await tester.tap(find.text('Submit'));
+      await tester.pumpAndSettle();
+      expect(saves, 1);
+      // Let the previous success message finish before checking the next error.
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, '450');
+      await tester.tap(find.byType(DropdownButton<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Enter Item').last);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, '   ');
+      await tester.tap(find.byType(FloatingActionButton));
+      await tester.pumpAndSettle();
+      expect(find.text('Please fill in both fields'), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.textContaining('Must not parse'), findsNothing);
+    },
+  );
 
   testWidgets('food progress follows analysis, confirmation, and saving', (
     tester,

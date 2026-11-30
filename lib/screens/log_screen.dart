@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:caltrac/services/calorie_log_parser.dart';
 import 'package:caltrac/services/firebase_functions.dart';
+import 'package:caltrac/services/log_input_validation.dart';
 import 'package:flutter/material.dart';
 import 'package:caltrac/widgets/view_entries_widget.dart';
 
@@ -74,19 +75,22 @@ class _LogScreenState extends State<LogScreen> {
     final currentUserUid = 'e2aPNbtabDSQZVcoRyCIS549reh2';
 
     // Validate inputs
-    if ((rawItemInput.isEmpty && rawKcalInput.isEmpty) || dateString.isEmpty) {
+    final selectedInput = _selectedOption == 'Enter Item'
+        ? rawItemInput
+        : rawKcalInput;
+    if (selectedInput.trim().isEmpty || dateString.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Please fill in both fields')),
       );
       return;
     }
-    final parsedDate = dateString.isNotEmpty
-        ? DateTime.tryParse(dateString)
-        : DateTime.now();
+    final parsedDate = parseLogDate(dateString);
     if (parsedDate == null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Invalid date format')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Enter a valid date in YYYY-MM-DD format'),
+        ),
+      );
       return;
     }
 
@@ -95,10 +99,14 @@ class _LogScreenState extends State<LogScreen> {
       // Submitting extra burned calories to Firebase
       if (_selectedOption == 'Enter Extra Kcals') {
         // Validate and parse the input
-        final parsedInput = int.tryParse(rawKcalInput);
-        if (parsedInput == null) {
+        final parsedInput = int.tryParse(rawKcalInput.trim());
+        if (parsedInput == null || parsedInput < 0) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Please enter a valid integer')),
+            const SnackBar(
+              content: Text(
+                'Extra calories must be a whole number of 0 or more',
+              ),
+            ),
           );
           return;
         }
@@ -223,7 +231,7 @@ class _LogScreenState extends State<LogScreen> {
                   Text('Date: ${date.toIso8601String().split("T").first}'),
                   const Divider(),
                   const Text(
-                    'Once submitted, this action cannot be undone.',
+                    'This replaces the extra-calorie total for the selected date.',
                     style: TextStyle(
                       fontStyle: FontStyle.italic,
                       color: Colors.redAccent,

@@ -1,4 +1,5 @@
 const { randomUUID } = require("node:crypto");
+const { requireLogDate } = require('./log_validation');
 
 // Dependencies are passed in so tests can use an in-memory transaction.
 async function addFoodEntry(data, { db, HttpsError }) {
@@ -6,6 +7,15 @@ async function addFoodEntry(data, { db, HttpsError }) {
   const { userId, dateString, entryData } = payload || {};
   if (!userId || !dateString || !entryData || typeof entryData !== "object" || Array.isArray(entryData)) {
     throw new HttpsError("invalid-argument", "Missing required fields");
+  }
+  requireLogDate(dateString, { HttpsError });
+  if (typeof entryData.input !== 'string' || !entryData.input.trim()) {
+    throw new HttpsError('invalid-argument', 'Enter a food description');
+  }
+  for (const field of ['calories', 'protein', 'carbs', 'fat']) {
+    if (!Number.isSafeInteger(entryData[field]) || entryData[field] < 0) {
+      throw new HttpsError('invalid-argument', `${field} must be a whole number of 0 or more`);
+    }
   }
   if (entryData.id !== undefined && (typeof entryData.id !== "string" || !entryData.id.trim())) {
     throw new HttpsError("invalid-argument", "Invalid entry ID");

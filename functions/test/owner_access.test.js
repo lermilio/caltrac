@@ -7,6 +7,7 @@ const functions = require('firebase-functions/v2');
 const { defineSecret } = require('firebase-functions/params');
 const whoopConnection = require('../whoop_connection');
 const { OWNER_AUTH_UID, OWNER_DATA_UID, ownerOnly } = require('../owner_access');
+const { addWeightEntry } = require('../weight_log');
 
 const { HttpsError } = functions.https;
 const owner = { auth: { uid: OWNER_AUTH_UID } };
@@ -82,6 +83,7 @@ function loadCallables(addFoodEntry, estimateNutrition) {
     './owner_access': { ownerOnly },
     './whoop_connection': whoopConnection,
     './food_entry_log': { addFoodEntry: addFoodEntry ?? forbidden },
+    './weight_log': { addWeightEntry },
     './nutrition_parser': { estimateNutrition: estimateNutrition ?? forbidden },
     './whoop_calories': { createWhoopService: () => ({ fetchWhoopCalories: forbidden }) },
     axios: { get: forbidden, post: forbidden },
@@ -154,6 +156,17 @@ test('the real Gen 2 callable accepts the owner and forwards the existing data p
   assert.equal(handlers.addEntryLog.__endpoint.platform, 'gcfv2');
   assert.deepEqual(await handlers.addEntryLog.run(requestFor({ dateString: '2026-11-30' })), { success: true });
   assert.equal(calls, 1);
+});
+
+test('the weight callable rejects invalid owner input before database access', async () => {
+  const handlers = loadCallables();
+  for (const data of [
+    { dateString: '2026-02-30', weight: 170 },
+    { dateString: '2026-11-30', weight: -1 },
+    { dateString: '2026-11-30', weight: '170abc' },
+  ]) {
+    await assert.rejects(handlers.addWeightLog.run(requestFor(data)), { code: 'invalid-argument' });
+  }
 });
 
 

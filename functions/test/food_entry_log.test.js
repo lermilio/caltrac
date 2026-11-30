@@ -171,3 +171,35 @@ test('transaction failures reach the caller', async () => {
   store.db.runTransaction = async () => { throw error; };
   await assert.rejects(save(store, request('first')), (actual) => actual === error);
 });
+
+test('invalid food values and dates cannot create or change a daily log', async () => {
+  const initial = { meals: [meal], calories_in: 200, protein: 30, carbs: 5, fat: 7 };
+  const invalid = [
+    { ...request('new'), dateString: '2026-02-30' },
+    ...['', '   ', null, 42].map(input => ({
+      ...request('new'), entryData: { ...meal, id: 'new', input },
+    })),
+    ...['calories', 'protein', 'carbs', 'fat'].flatMap(field =>
+      [-1, NaN, Infinity, '100', undefined, 0.5, Number.MAX_SAFE_INTEGER + 1].map(value => ({
+        ...request('new'), entryData: { ...meal, id: 'new', [field]: value },
+      }))),
+  ];
+  for (const document of [undefined, initial]) {
+    const database = memoryDatabase(document);
+    for (const data of invalid) {
+      await assert.rejects(save(database, data), { code: 'invalid-argument' });
+    }
+    assert.equal(database.writes(), 0);
+    assert.deepEqual(database.read(), document);
+  }
+});
+
+test('zero nutrition is valid', async () => {
+  const database = memoryDatabase();
+  await save(database, {
+    ...request('water'),
+    entryData: { id: 'water', input: 'Water', calories: 0, protein: 0, carbs: 0, fat: 0 },
+  });
+  assert.equal(database.read().calories_in, 0);
+  assert.equal(database.read().meals.length, 1);
+});

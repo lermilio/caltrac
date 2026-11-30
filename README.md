@@ -103,6 +103,27 @@ tests does not redirect the app to those emulators.
 - Enter weight and date, click add.
 - Ability to view and delete entries at will.
 
+## Logging validation and tests
+
+Log dates must be real calendar dates in `YYYY-MM-DD` format. Weights must be
+finite numbers greater than zero. Extra calories must be whole numbers of zero
+or more; saving zero clears the extra-calorie total for that day. An extra-calorie
+save replaces that day's extra-calorie value rather than adding to it, and uses
+a Firestore transaction to preserve existing meals and WHOOP totals.
+
+All logging forms retain the selected date after saving, block repeated taps
+while busy, and preserve input after failures. Food logging shows separate
+analysis, confirmation, and saving stages. Backend food and weight saves also
+validate incoming dates and values. The stricter backend validation takes effect
+after deploying `addEntryLog` and `addWeightLog`; merging alone does not deploy it.
+
+Run Flutter regression tests from the project root with `flutter test`. Tests
+live under `test/` and use local substitutes for Firebase and nutrition requests.
+Run backend tests with `npm test` from `functions/`; they live under
+`functions/test/`. These tests do not write to the live database or call OpenAI.
+Firestore authorization tests are separate: `npm run test:rules` requires the
+Firestore emulator.
+
 
 <img src="https://github.com/user-attachments/assets/4590c6e2-5540-4046-bde9-b61f676bd3d5" width="250"/>
 <img src="https://github.com/user-attachments/assets/9efa3cfd-2a44-43c6-8da8-b5cadd82ec62" width="250"/>
