@@ -43,4 +43,7 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+# Keep local environment files, including Firebase project settings, out of Git.
 .env
+.env.*
+!.env.example
