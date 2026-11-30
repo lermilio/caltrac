@@ -5,6 +5,23 @@
 - This project demonstrates skills in **mobile app development, API integration, and backend architecture**.
 - Check out a short demo video: https://youtu.be/75LiN7F-GEs 
 
+## Local Firebase configuration
+
+The functions read `WHOOP_CLIENT_ID` and `WHOOP_CLIENT_SECRET` from runtime
+configuration or a local environment file. For a fresh checkout, copy
+`functions/.env.example` to `functions/.env.caltrac-cd1a5` and fill in the values
+locally. Keep an existing local configuration file intact. Environment files are
+ignored by Git; the example contains variable names with blank values.
+
+Removing an environment file from Git tracking does not remove it from past
+commits or revoke an exposed credential. Revoke or rotate any exposed WHOOP
+secret separately with the provider before treating that exposure as resolved.
+
+Merging a PR does not publish Firebase changes. The owner checks in the functions
+and the Firestore rules take effect in the live project only after deployment.
+Running the app normally uses the live Firebase project; configuring emulator
+tests does not redirect the app to those emulators.
+
 
 ## 🛠️ Tech Stack
 - **Flutter** – cross-platform mobile development  
