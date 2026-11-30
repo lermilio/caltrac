@@ -5,8 +5,13 @@ admin.initializeApp();
 const db = admin.firestore();
 const { addFoodEntry } = require("./food_entry_log");
 const { ownerOnly } = require("./owner_access");
+const { whenWhoopConnected } = require("./whoop_connection");
 const ownerCall = (handler) => functions.https.onCall(
   ownerOnly(handler, { HttpsError: functions.https.HttpsError })
+);
+// Authenticate first, then check the server connection switch before any work.
+const whoopCall = (handler) => ownerCall(
+  whenWhoopConnected(handler, { HttpsError: functions.https.HttpsError })
 );
 
 exports.addEntryLog = ownerCall((data) =>
@@ -80,7 +85,7 @@ const whoopService = createWhoopService({
   HttpsError: functions.https.HttpsError,
 });
 
-exports.fetchWhoopCalories = ownerCall(whoopService.fetchWhoopCalories);
+exports.fetchWhoopCalories = whoopCall(whoopService.fetchWhoopCalories);
 
 function getWhoopClientCreds() {
   const id = WHOOP_CLIENT_ID_PARAM.value() || process.env.WHOOP_CLIENT_ID || "";
@@ -88,7 +93,7 @@ function getWhoopClientCreds() {
   return { id, secret };
 }
 
-exports.exchangeWhoopCode = ownerCall(async (data, context) => {
+exports.exchangeWhoopCode = whoopCall(async (data, context) => {
   const { code, userId } = data || {};
   if (!code || !userId) {
     throw new functions.https.HttpsError("invalid-argument", "Missing code or userId.");

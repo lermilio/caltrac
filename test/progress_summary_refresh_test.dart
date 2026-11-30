@@ -47,18 +47,21 @@ void main() {
       final Widget screen;
       if (period == 'day') {
         screen = DailyProgressScreen(
+          whoopConnected: true,
           initialDate: initialDate,
           loadSummary: load,
           refreshWhoop: refresh,
         );
       } else if (period == 'week') {
         screen = WeeklyProgressScreen(
+          whoopConnected: true,
           initialDate: initialDate,
           loadSummary: (range) => load(range.start),
           refreshWhoop: (range) => refresh(range.start),
         );
       } else {
         screen = MonthlyProgressScreen(
+          whoopConnected: true,
           initialDate: initialDate,
           loadSummary: (range) => load(range.start),
           refreshWhoop: (range) => refresh(range.start),
@@ -328,6 +331,7 @@ void main() {
           await tester.pumpWidget(
             MaterialApp(
               home: RefreshingSummary(
+                whoopConnected: true,
                 period: DateTime(2026, 1, 12),
                 loadSummary: () {
                   reads++;

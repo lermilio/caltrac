@@ -1,3 +1,4 @@
+import 'package:caltrac/services/whoop_connection.dart' as whoop;
 import 'package:caltrac/widgets/refreshing_summary.dart';
 import 'package:caltrac/services/date_manager.dart';
 import 'package:caltrac/widgets/progress_widget.dart';
@@ -12,8 +13,10 @@ class WeeklyProgressScreen extends StatefulWidget {
     this.initialDate,
     this.loadSummary,
     this.refreshWhoop,
+    this.whoopConnected = whoop.whoopConnected,
   });
   final DateTime? initialDate;
+  final bool whoopConnected;
   final Future<Map<String, dynamic>> Function(TimeRange)? loadSummary;
   final Future<void> Function(TimeRange)? refreshWhoop;
 
@@ -208,6 +211,7 @@ class _WeeklyProgressScreenState extends State<WeeklyProgressScreen> {
 
               // Load and display weekly summary
               RefreshingSummary(
+                whoopConnected: widget.whoopConnected,
                 period: range.start,
                 loadSummary: () =>
                     widget.loadSummary?.call(range) ??
