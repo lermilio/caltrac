@@ -3,18 +3,18 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { OWNER_UID, ownerOnly } = require('../owner_access');
+const { OWNER_AUTH_UID, OWNER_DATA_UID, ownerOnly } = require('../owner_access');
 
 class HttpsError extends Error {
   constructor(code, message) { super(message); this.code = code; }
 }
-const owner = { auth: { uid: OWNER_UID } };
+const owner = { auth: { uid: OWNER_AUTH_UID } };
 
 test('signed-out callers are rejected even when supplying the owner ID', async () => {
   let calls = 0;
   const handler = ownerOnly(() => { calls++; }, { HttpsError });
   for (const context of [undefined, {}, { auth: null }]) {
-    await assert.rejects(handler({ userId: OWNER_UID }, context), { code: 'unauthenticated' });
+    await assert.rejects(handler({ userId: OWNER_DATA_UID }, context), { code: 'unauthenticated' });
   }
   assert.equal(calls, 0);
 });
@@ -22,27 +22,36 @@ test('signed-out callers are rejected even when supplying the owner ID', async (
 test('another authenticated account cannot claim the owner ID', async () => {
   let calls = 0;
   const handler = ownerOnly(() => { calls++; }, { HttpsError });
-  await assert.rejects(handler({ userId: OWNER_UID }, { auth: { uid: 'stranger' } }), { code: 'permission-denied' });
+  for (const uid of ['stranger', OWNER_DATA_UID]) {
+    await assert.rejects(handler({ userId: OWNER_DATA_UID }, { auth: { uid } }), { code: 'permission-denied' });
+  }
   assert.equal(calls, 0);
 });
 
 test('the owner cannot target a different user through direct or nested data', async () => {
   const handler = ownerOnly(() => assert.fail('Must not reach handler'), { HttpsError });
-  for (const data of [{ userId: 'stranger' }, { data: { userId: 'stranger' } }]) {
-    await assert.rejects(handler(data, owner), { code: 'permission-denied' });
+  for (const userId of ['stranger', OWNER_AUTH_UID]) {
+    for (const data of [{ userId }, { data: { userId } }]) {
+      await assert.rejects(handler(data, owner), { code: 'permission-denied' });
+    }
   }
 });
 
-test('the owner ID is derived from verified context when omitted by the client', async () => {
+test('the verified Auth UID maps to the existing data path when the client omits it', async () => {
+  assert.notEqual(OWNER_AUTH_UID, OWNER_DATA_UID);
+  const verifiedAccount = { auth: { uid: 'e2aPtNbtaDSQZVcoRyCI5S49r0h2' } };
   const handler = ownerOnly((data, context) => {
-    assert.equal(context, owner);
+    assert.equal(context, verifiedAccount);
     return data;
   }, { HttpsError });
-  assert.deepEqual(await handler({ calories: 200 }, owner), { calories: 200, userId: OWNER_UID });
+  assert.equal(verifiedAccount.auth.uid, OWNER_AUTH_UID);
+  assert.deepEqual(await handler({ calories: 200 }, verifiedAccount), {
+    calories: 200, userId: 'e2aPNbtabDSQZVcoRyCIS549reh2',
+  });
 });
 
 test('existing direct and nested payloads still work for the owner', async () => {
-  const data = { userId: OWNER_UID, entryData: { id: 'meal' } };
+  const data = { userId: OWNER_DATA_UID, entryData: { id: 'meal' } };
   const handler = ownerOnly((payload) => payload, { HttpsError });
   assert.deepEqual(await handler(data, owner), data);
   assert.deepEqual(await handler({ data }, owner), data);
@@ -89,8 +98,10 @@ function loadCallables() {
 for (const name of ['addEntryLog', 'addWeightLog', 'fetchWhoopCalories', 'exchangeWhoopCode']) {
   test(`${name} denies signed-out, non-owner, and mismatched-path requests before accessing services`, async () => {
     const handlers = loadCallables();
-    await assert.rejects(handlers[name]({ userId: OWNER_UID }, {}), { code: 'unauthenticated' });
-    await assert.rejects(handlers[name]({ userId: OWNER_UID }, { auth: { uid: 'stranger' } }), { code: 'permission-denied' });
+    await assert.rejects(handlers[name]({ userId: OWNER_DATA_UID }, {}), { code: 'unauthenticated' });
+    for (const uid of ['stranger', OWNER_DATA_UID]) {
+      await assert.rejects(handlers[name]({ userId: OWNER_DATA_UID }, { auth: { uid } }), { code: 'permission-denied' });
+    }
     await assert.rejects(handlers[name]({ userId: 'stranger' }, owner), { code: 'permission-denied' });
   });
 }

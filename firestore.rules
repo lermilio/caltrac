@@ -4,8 +4,9 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function isOwner(userId) {
       return request.auth != null
-        && request.auth.uid == 'e2aPNbtabDSQZVcoRyCIS549reh2'
-        && request.auth.uid == userId;
+        && request.auth.uid == 'e2aPtNbtaDSQZVcoRyCI5S49r0h2'
+        // Existing data lives under this legacy ID, not the Auth UID.
+        && userId == 'e2aPNbtabDSQZVcoRyCIS549reh2';
     }
 
     match /users/{userId}/dailyLogs/{date} {

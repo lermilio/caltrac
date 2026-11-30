@@ -73,7 +73,7 @@ class _OwnerAuthGateState extends State<OwnerAuthGate> {
             },
           );
         }
-        if (user.uid != ownerUserId) {
+        if (user.uid != ownerAuthUid) {
           return Scaffold(
             body: Center(
               child: Column(

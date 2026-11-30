@@ -106,7 +106,7 @@ void main() {
     'a restored owner session opens data screens without signing in again',
     (tester) async {
       await openGate(tester);
-      auth.sessions.add(TestUser(ownerUserId));
+      auth.sessions.add(TestUser('e2aPtNbtaDSQZVcoRyCI5S49r0h2'));
       await tester.pumpAndSettle();
       expect(find.text('Owner data screens'), findsOneWidget);
       expect(contentBuilds, 1);
@@ -142,7 +142,7 @@ void main() {
         contentBuilds,
         0,
       ); // A completed sign-in call alone is not our gate.
-      auth.sessions.add(TestUser(ownerUserId));
+      auth.sessions.add(TestUser(ownerAuthUid));
       await tester.pumpAndSettle();
       expect(find.text('Owner data screens'), findsOneWidget);
     },
@@ -216,6 +216,19 @@ void main() {
     expect(find.text('Sign in'), findsOneWidget);
   });
 
+  testWidgets('the legacy data path ID is not an authorized Auth account', (
+    tester,
+  ) async {
+    await openGate(tester);
+    auth.sessions.add(TestUser('e2aPNbtabDSQZVcoRyCIS549reh2'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('This account does not have access to CalTrac.'),
+      findsOneWidget,
+    );
+    expect(contentBuilds, 0);
+  });
+
   testWidgets(
     'failed sign-out keeps other accounts blocked with a retryable message',
     (tester) async {
@@ -235,7 +248,7 @@ void main() {
 
   testWidgets('signing out removes the owner data screens', (tester) async {
     await openGate(tester);
-    auth.sessions.add(TestUser(ownerUserId));
+    auth.sessions.add(TestUser(ownerAuthUid));
     await tester.pumpAndSettle();
     auth.sessions.add(null);
     await tester.pumpAndSettle();
