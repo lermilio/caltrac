@@ -4,12 +4,16 @@ admin.initializeApp();
 
 const db = admin.firestore();
 const { addFoodEntry } = require("./food_entry_log");
+const { ownerOnly } = require("./owner_access");
+const ownerCall = (handler) => functions.https.onCall(
+  ownerOnly(handler, { HttpsError: functions.https.HttpsError })
+);
 
-exports.addEntryLog = functions.https.onCall((data) =>
+exports.addEntryLog = ownerCall((data) =>
   addFoodEntry(data, { db, HttpsError: functions.https.HttpsError })
 );
 
-exports.addWeightLog = functions.https.onCall(async (data, context) => { // Define the func to add a weight log
+exports.addWeightLog = ownerCall(async (data, context) => { // Define the func to add a weight log
 
   const userId = data.userId || data?.data?.userId;
   const dateString = data.dateString || data?.data?.dateString;
@@ -76,7 +80,7 @@ const whoopService = createWhoopService({
   HttpsError: functions.https.HttpsError,
 });
 
-exports.fetchWhoopCalories = functions.https.onCall(whoopService.fetchWhoopCalories);
+exports.fetchWhoopCalories = ownerCall(whoopService.fetchWhoopCalories);
 
 function getWhoopClientCreds() {
   const id = WHOOP_CLIENT_ID_PARAM.value() || process.env.WHOOP_CLIENT_ID || "";
@@ -84,7 +88,7 @@ function getWhoopClientCreds() {
   return { id, secret };
 }
 
-exports.exchangeWhoopCode = functions.https.onCall(async (data, context) => {
+exports.exchangeWhoopCode = ownerCall(async (data, context) => {
   const { code, userId } = data || {};
   if (!code || !userId) {
     throw new functions.https.HttpsError("invalid-argument", "Missing code or userId.");

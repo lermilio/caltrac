@@ -1,0 +1,22 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isOwner(userId) {
+      return request.auth != null
+        && request.auth.uid == 'e2aPNbtabDSQZVcoRyCIS549reh2'
+        && request.auth.uid == userId;
+    }
+
+    match /users/{userId}/dailyLogs/{date} {
+      allow read, write: if isOwner(userId);
+    }
+
+    match /users/{userId}/weightLogs/{date} {
+      allow read, write: if isOwner(userId);
+    }
+
+    // Everything else, including integrations/whoop, has no client grant.
+    // Authorized server functions use the Admin SDK and bypass these rules.
+  }
+}
