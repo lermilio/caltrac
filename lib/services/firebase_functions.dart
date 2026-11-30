@@ -28,42 +28,43 @@ Future<void> logCalsOutToFirebase({
   required String userId,
   required DateTime date,
   required int extraCals,
+  FirebaseFirestore? firestore,
 }) async {
+  if (extraCals < 0) {
+    throw ArgumentError.value(extraCals, 'extraCals', 'Must be 0 or more');
+  }
   final dateKey = date.toIso8601String().split('T').first;
-  final docRef = FirebaseFirestore.instance
+  final db = firestore ?? FirebaseFirestore.instance;
+  final docRef = db
       .collection('users')
       .doc(userId)
       .collection('dailyLogs')
       .doc(dateKey);
 
-  final snapshot = await docRef.get();
-
-  // If the doc doesn't exist yet, initialize with base structure
-  if (!snapshot.exists) {
-    await docRef.set({
-      'whoop_cals': 0,
-      'extra_cals': extraCals,
-      'calories_out': extraCals,
-      'calories_in': 0,
-      'net_calories': 0,
-      'protein': 0,
-      'carbs': 0,
-      'fat': 0,
-      'meals': [],
-      'date': dateKey,
-    });
-    return;
-  }
-
-  // Merge in updated calories-out values
-  final existing = snapshot.data() ?? {};
-  final int whoopCalories = existing['whoop_cals'] ?? 0;
-  final int totalCaloriesOut = whoopCalories + extraCals;
-
-  await docRef.set({
-    'extra_cals': extraCals,
-    'calories_out': totalCaloriesOut,
-  }, SetOptions(merge: true));
+  // Firestore retries with a fresh snapshot if another save changes this day.
+  await db.runTransaction((transaction) async {
+    final snapshot = await transaction.get(docRef);
+    if (!snapshot.exists) {
+      transaction.set(docRef, {
+        'whoop_cals': 0,
+        'extra_cals': extraCals,
+        'calories_out': extraCals,
+        'calories_in': 0,
+        'net_calories': 0,
+        'protein': 0,
+        'carbs': 0,
+        'fat': 0,
+        'meals': [],
+        'date': dateKey,
+      });
+    } else {
+      final int whoopCalories = snapshot.data()?['whoop_cals'] ?? 0;
+      transaction.update(docRef, {
+        'extra_cals': extraCals,
+        'calories_out': whoopCalories + extraCals,
+      });
+    }
+  });
 }
 
 // Logs a weight entry to Firestore via a Firebase Function.

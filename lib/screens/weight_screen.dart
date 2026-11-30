@@ -2,6 +2,7 @@ import 'package:caltrac/widgets/view_weight_widget.dart';
 import 'package:flutter/material.dart';
 import 'package:caltrac/services/firebase_functions.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:caltrac/services/log_input_validation.dart';
 
 typedef WeightEntrySaver =
     Future<void> Function({
@@ -52,21 +53,22 @@ class _WeightScreenState extends State<WeightScreen> {
     }
 
     // Validate date format
-    final parsedDate = dateInput.isNotEmpty
-        ? DateTime.tryParse(dateInput)
-        : DateTime.now();
+    final parsedDate = parseLogDate(dateInput);
     if (parsedDate == null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Invalid date format')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Enter a valid date in YYYY-MM-DD format'),
+        ),
+      );
       return;
     }
 
     // Validate weight format
-    if (!isNumeric(weightInput)) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Weight must be a number')));
+    final weight = double.tryParse(weightInput);
+    if (weight == null || !weight.isFinite || weight <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Weight must be a number greater than 0')),
+      );
       return;
     }
 
@@ -76,7 +78,7 @@ class _WeightScreenState extends State<WeightScreen> {
       await widget.saveWeight(
         userId: currentUserUid,
         date: parsedDate,
-        weight: double.parse(weightInput),
+        weight: weight,
       );
       if (!mounted) return;
       _weightKey.currentState?.reloadForDate(parsedDate);
@@ -114,14 +116,6 @@ class _WeightScreenState extends State<WeightScreen> {
     _controllerWeight.dispose();
     _controllerDate.dispose();
     super.dispose();
-  }
-
-  // Checks if a string is numeric (integer or decimal)
-  bool isNumeric(String input) {
-    if (input.isEmpty) return false;
-    if (int.tryParse(input) != null) return true;
-    if (double.tryParse(input) != null) return true;
-    return false;
   }
 
   @override

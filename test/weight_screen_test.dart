@@ -29,6 +29,53 @@ String weightInput(WidgetTester tester) =>
     tester.widget<TextField>(find.byType(TextField).first).controller!.text;
 
 void main() {
+  for (final input in ['-1', '0', 'NaN', 'Infinity', '1e309', 'ABCD']) {
+    testWidgets('invalid weight $input is rejected before saving', (
+      tester,
+    ) async {
+      var saves = 0;
+      await openForm(tester, ({
+        required userId,
+        required date,
+        required weight,
+      }) async {
+        saves++;
+      });
+      await tester.enterText(find.byType(TextField).first, input);
+      await tester.tap(find.byType(FloatingActionButton));
+      await tester.pumpAndSettle();
+      expect(saves, 0);
+      expect(
+        find.text('Weight must be a number greater than 0'),
+        findsOneWidget,
+      );
+      expect(weightInput(tester), input);
+      expect(find.text('Saving…'), findsNothing);
+    });
+  }
+
+  testWidgets('an impossible weight date is rejected before saving', (
+    tester,
+  ) async {
+    var saves = 0;
+    await openForm(tester, ({
+      required userId,
+      required date,
+      required weight,
+    }) async {
+      saves++;
+    });
+    await tester.enterText(find.byType(TextField).last, '2026-02-30');
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+    expect(saves, 0);
+    expect(
+      find.text('Enter a valid date in YYYY-MM-DD format'),
+      findsOneWidget,
+    );
+    expect(weightInput(tester), '170.5');
+  });
+
   testWidgets('repeated taps send one save and success refreshes history', (
     tester,
   ) async {
