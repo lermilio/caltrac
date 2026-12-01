@@ -1,140 +1,86 @@
-# Caltrac
+# CalTrac
 
-- CalTrac is a personal fitness and nutrition tracker built in **Flutter** with a **Firebase backend**.  
-- It combines **manual food/drink logging** with **automated WHOOP API data** to help users track calories, macros, and weight over time.  
-- This project demonstrates skills in **mobile app development, API integration, and backend architecture**.
-- Check out a short demo video: https://youtu.be/75LiN7F-GEs 
+[![Tests](https://github.com/lermilio/caltrac/actions/workflows/tests.yml/badge.svg)](https://github.com/lermilio/caltrac/actions/workflows/tests.yml)
 
-## Local Firebase configuration
+CalTrac is a personal fitness and nutrition tracker built with **Flutter and
+Firebase**. I built it to bring food intake, calories burned, and weight history
+into one place, making it easier to understand how eating and activity relate
+to progress over time.
 
-Food estimates use the owner-protected `parseNutrition` Firebase callable. The
-Flutter app sends only a food description; OpenAI requests, the existing prompt
-and model, and provider-response validation run on the server. The app no longer
-loads or bundles a `.env` file or OpenAI key.
+The app combines **food logging and AI nutrition estimates** with **calorie data
+from my WHOOP fitness band**. The WHOOP integration is configured for my own
+account, giving me a way to compare what I eat with my band's recorded calorie
+expenditure across days, weeks, and months.
 
-Configure `OPENAI_API_KEY` using Firebase Secret Manager. From the project root,
-run `firebase functions:secrets:set OPENAI_API_KEY --project caltrac-cd1a5` and enter
-the value at the prompt; keep it out of commands, source, and screenshots. The
-secret is bound only to `parseNutrition`. Publish that callable before running
-the updated app:
+[Watch the demo](https://youtu.be/75LiN7F-GEs)
 
-```sh
-firebase deploy --project caltrac-cd1a5 --only functions:parseNutrition
-```
+## 📱 Progress tabs and WHOOP integration
 
-Existing installed app builds may still contain the previously bundled key;
-rebuild the updated app to remove the asset. If a build containing the key was
-shared outside trusted devices, rotate that key separately.
-
-An OpenAI HTTP 429 can indicate rate limiting or billing/usage limits. The
-backend distinguishes exhausted credits and quota errors from temporary rate
-limits, returns safe messages, and does not automatically retry paid requests.
-For `credit_balance_exhausted`, add API credits in OpenAI's billing settings;
-retries alone cannot restore access. Food input is retained after failures.
-
-WHOOP sync is manually paused. The app's `whoopConnected` switch in
-`lib/services/whoop_connection.dart` and the server's `WHOOP_CONNECTED` switch in
-`functions/whoop_connection.js` are both `false`. Summaries read existing totals;
-they do not fetch new expenditure from WHOOP. Historical records are preserved.
-Recorded expenditure on new dates is limited to any saved or manually entered
-values; it is not an automatic measurement of total calories burned.
-
-The app switch controls requests and status text. The server switch blocks both
-WHOOP callables before token reads, external requests, or writes, including calls
-from older app versions. It takes effect on the server only after deployment.
-These switches do not check token validity or revoke credentials. Reconnecting
-requires a valid WHOOP connection and enabling both switches; setting the app
-switch alone does not reconnect WHOOP.
-WHOOP credential parameters are declared only while connected so unrelated
-functions can deploy without WHOOP credentials. Configure valid values before
-re-enabling it.
-
-The functions read `WHOOP_CLIENT_ID` and `WHOOP_CLIENT_SECRET` from runtime
-configuration or a local environment file. For a fresh checkout, copy
-`functions/.env.example` to `functions/.env.caltrac-cd1a5` and fill in the values
-locally. Keep an existing local configuration file intact. Environment files are
-ignored by Git; the example contains variable names with blank values.
-
-Removing an environment file from Git tracking does not remove it from past
-commits or revoke an exposed credential. Revoke or rotate any exposed WHOOP
-secret separately with the provider before treating that exposure as resolved.
-
-Merging a PR does not publish Firebase changes. The owner checks in the functions
-and the Firestore rules take effect in the live project only after deployment.
-Running the app normally uses the live Firebase project; configuring emulator
-tests does not redirect the app to those emulators.
-
-
-## 🛠️ Tech Stack
-- **Flutter** – cross-platform mobile development  
-- **Firebase** – Firestore Database, backend functions  
-- **WHOOP API** – pulls daily calories burned + workout data  
-- **OpenAI API** – estimates nutrition through an owner-protected Firebase function
-- **GitHub** – version control, CI/CD ready  
-
-
-##  📱 Progress Tabs
-
-- Users can view Daily, Weekly, and Monthly summaries.
-- WHOOP is currently disconnected; summaries display saved totals without external refreshes.
-- Ability to navigate to previous days, weeks, and months. Days with no data will display an adequate message. 
-
+- **Daily, weekly, and monthly summaries** show calories consumed, calories
+  burned, net calories, and macros.
+- **WHOOP integration** pulls calorie expenditure from my fitness band through
+  the WHOOP API and combines it with manually logged food and extra activity
+  calories.
+- **Date navigation** makes it easy to look back at previous days, weeks, and
+  months and compare intake with recorded expenditure.
 
 <img src="https://github.com/user-attachments/assets/9cdfcf53-48ee-4ff1-bddf-1daf76e6a0d5" width="250"/>
 <img src="https://github.com/user-attachments/assets/558b203c-278f-4cff-8e52-38b302dff62b" width="250"/>
 <img src="https://github.com/user-attachments/assets/1edff3b0-7808-4a66-b387-c8d5caa1e829" width="250"/>
 
+## 🍽️ Food and calorie logging
 
-## 🍽️ Calorie Logging
-
-- Choose between logging calories consumed or extra calories burned (to account for inaccurate whoop readings).
-- Entering Calories Consumed: Enter input (item or raw data), along with date -> AI parses natural language input -> Extracts Calories, Protein, Carbs, and Fats -> User confirms data, summary data updates.
-- Examples: “10 oz ground beef 93 percent lean” | “Burrito from chipotle with white rice, steak, cheese and guacamole” | “100 cals, 10g protein, 5g carbs, 3g fat".
-- Ability to view and delete entries for a specified date.
-
+- Describe a meal in plain language, such as **"chicken breast, 8 oz, raw"** or
+  **"a burrito with rice, steak, cheese, and guacamole."**
+- OpenAI estimates the total **calories, protein, carbs, and fat**. Review and
+  confirm the estimate before it is saved.
+- View and delete food entries for a selected date.
+- Enter extra calories burned to account for activity beyond the band's
+  recorded value. This sets the extra-calorie total for that day.
 
 <img src="https://github.com/user-attachments/assets/7b955590-de83-4e22-b2e4-6b85fbf6a454" width="250"/>
 <img src="https://github.com/user-attachments/assets/5db24ad7-8fa9-4881-a7b8-8059604741b0" width="250"/>
 <img src="https://github.com/user-attachments/assets/5559a7fc-0a81-4c0d-9e6b-6171d011b38d" width="250"/>
 
+## ⚖️ Weight tracking
 
-## ⚖️ Weight Logging
-
-- Enter weight and date, click add.
-- Ability to view and delete entries at will.
-
-## Logging validation and tests
-
-Log dates must be real calendar dates in `YYYY-MM-DD` format. Weights must be
-finite numbers greater than zero. Extra calories must be whole numbers of zero
-or more; saving zero clears the extra-calorie total for that day. An extra-calorie
-save replaces that day's extra-calorie value rather than adding to it, and uses
-a Firestore transaction to preserve existing meals and WHOOP totals.
-
-All logging forms retain the selected date after saving, block repeated taps
-while busy, and preserve input after failures. Food logging shows separate
-analysis, confirmation, and saving stages. Backend food and weight saves also
-validate incoming dates and values. The stricter backend validation takes effect
-after deploying `addEntryLog` and `addWeightLog`; merging alone does not deploy it.
-
-Run Flutter regression tests from the project root with `flutter test`. Tests
-live under `test/` and use local substitutes for Firebase and nutrition requests.
-Run backend tests with `npm test` from `functions/`; they live under
-`functions/test/`. These tests do not write to the live database or call OpenAI.
-Firestore authorization tests are separate: `npm run test:rules` requires the
-Firestore emulator.
-
+Log weight by date, view previous entries, and delete entries when needed.
+Keeping weight history alongside food and activity summaries helps put daily
+numbers in the context of longer-term progress.
 
 <img src="https://github.com/user-attachments/assets/4590c6e2-5540-4046-bde9-b61f676bd3d5" width="250"/>
 <img src="https://github.com/user-attachments/assets/9efa3cfd-2a44-43c6-8da8-b5cadd82ec62" width="250"/>
 
-## Summaries Updating for Logs
+## How it works
 
-- Demo of flow: User entering calories in and out, and summaries getting updated in real time.
+1. **Flutter** provides the logging forms, history, and progress screens.
+2. **Firebase Cloud Functions** handle nutrition requests to OpenAI and the
+   account-specific WHOOP integration. API credentials stay on the backend.
+3. **Firestore** stores daily meals, nutrition totals, recorded expenditure,
+   and weight entries. The summary screens read those records and aggregate
+   them for the selected period.
+4. **Firebase Authentication and owner access checks** protect this personal
+   account's data in the app, callable functions, and database rules.
 
+A recent cleanup added input validation, clearer loading/error feedback, and
+Firestore transactions with stable meal IDs to make saves and retries more
+reliable. **GitHub Actions runs Flutter, backend, and Firestore rules tests on
+pull requests.**
+
+### Seeing the logs and summaries together
 
 <img src="https://github.com/user-attachments/assets/bd6e6ccc-68d2-4fbe-9bd0-eeef5d4a5ef5" width="250"/>
 <img src="https://github.com/user-attachments/assets/1108974c-23b2-458f-9914-673f43f5e89b" width="250"/>
 
+## Current status
 
+This is a personal iOS app connected to my accounts. I intentionally paused
+WHOOP syncing after I stopped using the band. Historical WHOOP data is still
+available, and food, extra-calorie, and weight logging remain active. The demo
+and screenshots show the original integration in use.
 
+## Technical details
+
+See the [architecture and development guide](docs/DEVELOPMENT.md) for the
+architecture diagram, main files, data flow, document paths, authentication,
+external services, local setup, tests, and deployment notes.
